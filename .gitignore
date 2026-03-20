@@ -40,6 +40,21 @@ app.*.symbols
 app.*.map.json
 
 # Android Studio will place build artifacts here
-/android/app/debug
-/android/app/profile
-/android/app/release
+/code/frontend/flutter/android/app/debug
+/code/frontend/flutter/android/app/profile
+/code/frontend/flutter/android/app/release
+
+# Flutter project build output after move
+/code/frontend/flutter/build/
+
+# Node/React workspaces
+**/node_modules/
+**/.env
+**/.env.local
+**/dist/
+**/.turbo/
+**/.next/
+
+# Runtime uploads and generated media
+code/backend/uploads/
+code/backend/output/

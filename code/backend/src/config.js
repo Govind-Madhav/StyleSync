@@ -1,0 +1,38 @@
+import { resolve } from "node:path";
+
+const rootDir = process.cwd();
+
+export const config = {
+  rootDir,
+  port: Number(process.env.PORT || 4000),
+  corsOrigin: process.env.CORS_ORIGIN || "*",
+  publicBaseUrl: process.env.PUBLIC_BASE_URL || `http://localhost:${process.env.PORT || 4000}`,
+  appBaseUrl: process.env.APP_BASE_URL || process.env.CORS_ORIGIN || "http://localhost:5173",
+  apiKey: process.env.API_KEY || "",
+  jwtSecret: process.env.JWT_SECRET || "",
+  accessExpiry: process.env.ACCESS_EXPIRY || "15m",
+  refreshExpiryMs: Number(process.env.REFRESH_EXPIRY_MS || 7 * 24 * 60 * 60 * 1000),
+  emailVerificationExpiryMs: Number(process.env.EMAIL_VERIFICATION_EXPIRY_MS || 24 * 60 * 60 * 1000),
+  passwordResetExpiryMs: Number(process.env.PASSWORD_RESET_EXPIRY_MS || 60 * 60 * 1000),
+  trustJwtClaims: String(process.env.TRUST_JWT_CLAIMS || "true").toLowerCase() === "true",
+  smtpHost: process.env.SMTP_HOST || "",
+  smtpPort: Number(process.env.SMTP_PORT || 587),
+  smtpSecure: String(process.env.SMTP_SECURE || "false").toLowerCase() === "true",
+  smtpUser: process.env.SMTP_USER || "",
+  smtpPass: process.env.SMTP_PASS || "",
+  smtpFrom: process.env.SMTP_FROM || "",
+  inferenceServiceUrl: process.env.INFERENCE_SERVICE_URL || "http://localhost:8000",
+  inferenceSharedSecret: process.env.INFERENCE_SHARED_SECRET || "",
+  inferenceTimeoutMs: Number(process.env.INFERENCE_TIMEOUT_MS || 30000),
+  maxUploadMb: Number(process.env.MAX_UPLOAD_MB || 10),
+  rateLimitWindowMs: Number(process.env.RATE_LIMIT_WINDOW_MS || 60000),
+  rateLimitMaxRequests: Number(process.env.RATE_LIMIT_MAX_REQUESTS || 120),
+  workerPollMs: Number(process.env.WORKER_POLL_MS || 1200),
+  workerName: process.env.WORKER_NAME || "worker-default",
+  maxJobAttempts: Number(process.env.MAX_JOB_ATTEMPTS || 3),
+  processingTimeoutMs: Number(process.env.PROCESSING_TIMEOUT_MS || 120000),
+  defaultListLimit: Number(process.env.DEFAULT_LIST_LIMIT || 20),
+  maxListLimit: Number(process.env.MAX_LIST_LIMIT || 100),
+  uploadsDir: resolve(rootDir, "uploads"),
+  outputDir: resolve(rootDir, "output"),
+};

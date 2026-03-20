@@ -1,0 +1,158 @@
+openapi: 3.0.3
+info:
+  title: StyleSync API
+  version: 0.1.0
+servers:
+  - url: http://localhost:4000
+security:
+  - BearerAuth: []
+paths:
+  /health:
+    get:
+      summary: Health check
+      security: []
+      responses:
+        '200':
+          description: Healthy service
+  /api/tryon/jobs:
+    get:
+      summary: List recent jobs
+      parameters:
+        - in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - in: query
+          name: cursor
+          required: false
+          schema:
+            type: string
+        - in: query
+          name: status
+          required: false
+          schema:
+            type: string
+            enum: [queued, processing, completed, failed]
+      responses:
+        '200':
+          description: Recent jobs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  jobs:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TryOnJob'
+                  nextCursor:
+                    type: string
+                    nullable: true
+    post:
+      summary: Create static try-on job
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [personImage, clothImage]
+              properties:
+                personImage:
+                  type: string
+                  format: binary
+                clothImage:
+                  type: string
+                  format: binary
+      responses:
+        '202':
+          description: Job accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  jobId:
+                    type: string
+                  status:
+                    type: string
+                    example: queued
+  /api/tryon/jobs/{jobId}:
+    get:
+      summary: Get job status and result
+      parameters:
+        - in: path
+          name: jobId
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Job details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TryOnJob'
+    delete:
+      summary: Cancel and delete a queued/completed/failed job
+      parameters:
+        - in: path
+          name: jobId
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Job removed
+        '404':
+          description: Job not found
+        '409':
+          description: Cannot cancel processing job
+  /api/tryon/jobs/{jobId}/result:
+    get:
+      summary: Redirect to result image when ready
+      parameters:
+        - in: path
+          name: jobId
+          required: true
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirect to generated image
+        '409':
+          description: Result is not ready
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    TryOnJob:
+      type: object
+      properties:
+        jobId:
+          type: string
+        status:
+          type: string
+          enum: [queued, processing, completed, failed]
+        resultUrl:
+          type: string
+          nullable: true
+        resultAbsoluteUrl:
+          type: string
+          nullable: true
+        error:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
