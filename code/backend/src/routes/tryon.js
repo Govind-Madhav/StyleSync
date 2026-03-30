@@ -6,6 +6,7 @@ import { basename, join } from "node:path";
 import { prisma } from "../lib/prisma.js";
 import { config } from "../config.js";
 import { assertImageFile } from "../services/fileValidation.js";
+import { normalizeGarmentCategory, saveJobOptions } from "../services/jobOptionsStore.js";
 
 const router = express.Router();
 
@@ -136,6 +137,7 @@ router.post(
     }
 
     try {
+      const garmentCategory = normalizeGarmentCategory(req.body?.garmentCategory);
       const personMimeType = await assertImageFile(person.path);
       const clothMimeType = await assertImageFile(cloth.path);
 
@@ -151,6 +153,8 @@ router.post(
           clothMimeType,
         },
       });
+
+      await saveJobOptions(job.id, { garmentCategory });
 
       return res.status(202).json({ jobId: job.id, status: "queued" });
     } catch (err) {
@@ -245,6 +249,7 @@ router.delete("/jobs/:jobId", async (req, res) => {
     await prisma.tryOnJob.delete({ where: { id: job.id } });
 
     const cleanup = [job.personPath, job.clothPath];
+    cleanup.push(join(config.uploadsDir, `${job.id}.options.json`));
     if (job.resultUrl) {
       cleanup.push(join(config.outputDir, basename(job.resultUrl)));
     }

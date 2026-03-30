@@ -2,17 +2,21 @@ import { join } from "node:path";
 import { prisma } from "../lib/prisma.js";
 import { config } from "../config.js";
 import { runInference } from "./inferenceClient.js";
+import { loadJobOptions } from "./jobOptionsStore.js";
 
 export async function processTryOnJob(job) {
   const outputFileName = `${job.id}.png`;
   const outputPath = join(config.outputDir, outputFileName);
 
   try {
+    const options = await loadJobOptions(job.id);
+
     await runInference({
       jobId: job.id,
       personPath: job.personPath,
       clothPath: job.clothPath,
       outputPath,
+      options,
     });
 
     await prisma.tryOnJob.update({

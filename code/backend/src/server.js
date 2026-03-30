@@ -12,6 +12,46 @@ const app = express();
 const authSystem = createAuthSystem(config);
 const mailer = createMailer(config);
 
+function isAllowedCorsOrigin(origin) {
+  if (!origin) {
+    return true;
+  }
+
+  if (config.corsOrigin === "*") {
+    return true;
+  }
+
+  if (origin === config.corsOrigin) {
+    return true;
+  }
+
+  try {
+    const requestOrigin = new URL(origin);
+    const configuredOrigin = new URL(config.corsOrigin);
+
+    const isLocalRequestHost =
+      requestOrigin.hostname === "localhost" ||
+      requestOrigin.hostname === "127.0.0.1";
+
+    const isLocalConfiguredHost =
+      configuredOrigin.hostname === "localhost" ||
+      configuredOrigin.hostname === "127.0.0.1";
+
+    // In local dev, allow Vite fallback ports (5173, 5174, 5175, ...).
+    if (
+      isLocalRequestHost &&
+      isLocalConfiguredHost &&
+      requestOrigin.protocol === configuredOrigin.protocol
+    ) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+
+  return false;
+}
+
 authSystem.onEmailVerificationRequested(({ identifier, rawToken, expiresAt }) => {
   void mailer.sendVerificationEmail({
     to: identifier,
@@ -36,7 +76,13 @@ app.disable("x-powered-by");
 app.use(helmet());
 app.use(
   cors({
-    origin: config.corsOrigin,
+    origin: (origin, callback) => {
+      if (isAllowedCorsOrigin(origin)) {
+        return callback(null, true);
+      }
+
+      return callback(new Error("CORS_ORIGIN_NOT_ALLOWED"));
+    },
   }),
 );
 app.use(express.json({ limit: "1mb" }));

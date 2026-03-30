@@ -74,23 +74,38 @@ function ensureInferenceConfig() {
   }
 }
 
-function buildInputPayload(personBase64, clothBase64) {
+function normalizeCategory(value) {
+  const normalized = String(value || "").trim().toLowerCase();
+  if (normalized === "upper_body" || normalized === "lower_body" || normalized === "dresses") {
+    return normalized;
+  }
+  return "upper_body";
+}
+
+function defaultGarmentDescriptionFor(category) {
+  if (category === "upper_body") {
+    return "upper-body shirt/top only, realistic waist-length hem, no dress extension";
+  }
+  if (category === "lower_body") {
+    return "lower-body garment only (pants/skirt), preserve upper body clothing";
+  }
+  return "full length dress";
+}
+
+function buildInputPayload(personBase64, clothBase64, options = {}) {
+  const selectedCategory = normalizeCategory(options.garmentCategory || config.replicateCategory || "upper_body");
+
   const inputPayload = {
     [config.replicatePersonInputKey]: personBase64,
     [config.replicateClothInputKey]: clothBase64,
+    category: selectedCategory,
   };
 
-  if (config.replicateCategory) {
-    inputPayload.category = config.replicateCategory;
-  }
+  // Always set this explicitly to avoid model-side default drift.
+  inputPayload.force_dc = selectedCategory === "dresses" || config.replicateForceDc;
 
-  if (String(config.replicateCategory).toLowerCase() === "dresses" || config.replicateForceDc) {
-    inputPayload.force_dc = true;
-  }
-
-  if (config.replicateGarmentDescription) {
-    inputPayload.garment_des = config.replicateGarmentDescription;
-  }
+  inputPayload.garment_des =
+    config.replicateGarmentDescription || defaultGarmentDescriptionFor(selectedCategory);
 
   if (config.replicateCrop) {
     inputPayload.crop = true;
@@ -166,12 +181,12 @@ async function waitForPredictionCompletion(initialPrediction) {
   return prediction;
 }
 
-export async function runInference({ jobId, personPath, clothPath, outputPath }) {
+export async function runInference({ jobId, personPath, clothPath, outputPath, options = {} }) {
   ensureInferenceConfig();
 
   const personBase64 = await toBase64(personPath);
   const clothBase64 = await toBase64(clothPath);
-  const inputPayload = buildInputPayload(personBase64, clothBase64);
+  const inputPayload = buildInputPayload(personBase64, clothBase64, options);
   const createdPrediction = await createPrediction(inputPayload);
   const prediction = await waitForPredictionCompletion(createdPrediction);
 

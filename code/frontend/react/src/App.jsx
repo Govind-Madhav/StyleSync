@@ -239,12 +239,21 @@ function AuthScreen({ onLogin }) {
 function StaticTryOn({ token }) {
   const [personImage, setPersonImage] = useState(null);
   const [clothImage, setClothImage] = useState(null);
+  const [garmentCategory, setGarmentCategory] = useState("upper_body");
   const [jobId, setJobId] = useState("");
   const [status, setStatus] = useState("idle");
   const [resultUrl, setResultUrl] = useState("");
   const [error, setError] = useState("");
 
   const canSubmit = useMemo(() => personImage && clothImage, [personImage, clothImage]);
+
+  const parseJsonSafe = async (response) => {
+    try {
+      return await response.json();
+    } catch {
+      return {};
+    }
+  };
 
   const onGenerate = async () => {
     if (!canSubmit) return;
@@ -256,6 +265,7 @@ function StaticTryOn({ token }) {
       const form = new FormData();
       form.append("personImage", personImage);
       form.append("clothImage", clothImage);
+      form.append("garmentCategory", garmentCategory);
 
       const createRes = await fetch(`${API_BASE}/api/tryon/jobs`, {
         method: "POST",
@@ -263,20 +273,54 @@ function StaticTryOn({ token }) {
         body: form,
       });
 
-      const createData = await createRes.json();
-      if (!createRes.ok) throw new Error(createData.message || createData.error || "Failed to create try-on job");
+      const createData = await parseJsonSafe(createRes);
+      if (!createRes.ok) {
+        if (createRes.status === 401) {
+          throw new Error("Session expired. Please log in again.");
+        }
+        throw new Error(createData.message || createData.error || "Failed to create try-on job");
+      }
 
       setJobId(createData.jobId);
       setStatus("processing");
 
       let attempts = 0;
       const poll = async () => {
-        const jobRes = await fetch(`${API_BASE}/api/tryon/jobs/${createData.jobId}?t=${Date.now()}`, {
-          headers: { "Authorization": `Bearer ${token}` },
-          cache: "no-store",
-        });
-        const jobData = await jobRes.json();
-        if (!jobRes.ok) throw new Error(jobData.message || "Failed to fetch job status");
+        let jobRes;
+        let jobData = {};
+        let lastError;
+
+        for (let retry = 0; retry < 3; retry += 1) {
+          try {
+            jobRes = await fetch(`${API_BASE}/api/tryon/jobs/${createData.jobId}?t=${Date.now()}`, {
+              headers: { "Authorization": `Bearer ${token}` },
+              cache: "no-store",
+            });
+            jobData = await parseJsonSafe(jobRes);
+            lastError = null;
+            break;
+          } catch (err) {
+            lastError = err;
+            await new Promise((resolve) => setTimeout(resolve, 600));
+          }
+        }
+
+        if (lastError) {
+          attempts += 1;
+          if (attempts >= 40) {
+            throw new Error("Network issue while fetching job status. Please try again.");
+          }
+          await new Promise((resolve) => setTimeout(resolve, 1200));
+          await poll();
+          return;
+        }
+
+        if (!jobRes.ok) {
+          if (jobRes.status === 401) {
+            throw new Error("Session expired. Please log in again.");
+          }
+          throw new Error(jobData.message || jobData.error || "Failed to fetch job status");
+        }
 
         setStatus(jobData.status);
 
@@ -307,7 +351,7 @@ function StaticTryOn({ token }) {
   };
 
   return (
-    <div className="glass-card p-6 md:p-8 w-full max-w-4xl mx-auto animate-[fadeIn_0.5s_ease-out]">
+    <div className="glass-card p-6 md:p-8 w-full max-w-6xl mx-auto animate-[fadeIn_0.5s_ease-out]">
       <div className="flex flex-col md:flex-row items-center justify-between mb-8 pb-6 border-b border-white/10 gap-4">
         <div>
           <h2 className="text-2xl font-bold text-white flex items-center gap-3">
@@ -344,6 +388,19 @@ function StaticTryOn({ token }) {
         />
       </div>
 
+      <div className="mb-8 rounded-2xl border border-white/10 bg-white/5 p-4 md:p-5">
+        <label className="block text-sm text-slate-300 mb-2">Garment Type</label>
+        <select
+          value={garmentCategory}
+          onChange={(e) => setGarmentCategory(e.target.value)}
+          className="glass-input"
+        >
+          <option value="upper_body">Upper Body (shirts, t-shirts, tops)</option>
+          <option value="lower_body">Lower Body (pants, skirts)</option>
+          <option value="dresses">Dress</option>
+        </select>
+      </div>
+
       {error && <div className="p-4 bg-red-500/10 border border-red-500/20 text-red-400 rounded-xl mb-6">{error}</div>}
       
       {status !== "idle" && !resultUrl && !error && (
@@ -360,8 +417,8 @@ function StaticTryOn({ token }) {
             <Sparkles className="w-5 h-5 text-brand-400" />
             Your New Look
           </h3>
-          <div className="rounded-2xl overflow-hidden border border-white/10 bg-dark-900 shadow-2xl">
-            <img src={resultUrl} alt="Try-on result" className="w-full object-cover max-h-[700px]" />
+          <div className="rounded-2xl overflow-hidden border border-white/10 bg-dark-900/80 shadow-2xl p-2 md:p-4">
+            <img src={resultUrl} alt="Try-on result" className="w-full max-h-[82vh] object-contain" />
           </div>
         </div>
       )}
