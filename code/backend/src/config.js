@@ -1,4 +1,7 @@
+import dotenv from "dotenv";
 import { resolve } from "node:path";
+
+dotenv.config();
 
 const rootDir = process.cwd();
 
@@ -21,9 +24,8 @@ export const config = {
   smtpUser: process.env.SMTP_USER || "",
   smtpPass: process.env.SMTP_PASS || "",
   smtpFrom: process.env.SMTP_FROM || "",
-  inferenceServiceUrl: process.env.INFERENCE_SERVICE_URL || "http://localhost:8000",
-  inferenceSharedSecret: process.env.INFERENCE_SHARED_SECRET || "",
-  inferenceTimeoutMs: Number(process.env.INFERENCE_TIMEOUT_MS || 30000),
+  falKey: process.env.FAL_KEY || "",
+  inferenceTimeoutMs: Number(process.env.INFERENCE_TIMEOUT_MS || 60000),
   maxUploadMb: Number(process.env.MAX_UPLOAD_MB || 10),
   rateLimitWindowMs: Number(process.env.RATE_LIMIT_WINDOW_MS || 60000),
   rateLimitMaxRequests: Number(process.env.RATE_LIMIT_MAX_REQUESTS || 120),

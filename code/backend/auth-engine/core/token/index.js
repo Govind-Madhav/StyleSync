@@ -41,8 +41,11 @@ const hashRefreshToken = (token) => {
     return crypto.createHash('sha256').update(token).digest('hex');
 };
 
-// For password reset: single-use opaque token
-const generateResetToken = () => crypto.randomBytes(32).toString('hex');
+const generateResetToken = () => {
+    // Generate a 6-digit OTP
+    const val = crypto.randomInt(0, 1000000);
+    return val.toString().padStart(6, '0');
+};
 const hashResetToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
 
 module.exports = {

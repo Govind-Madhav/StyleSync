@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'screens/splash_screen.dart';
+import 'theme/app_theme.dart';
 
 void main() {
   runApp(const StyleSyncApp());
@@ -13,10 +14,7 @@ class StyleSyncApp extends StatelessWidget {
     return MaterialApp(
       title: 'StyleSync',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        fontFamily: 'Roboto',
-        scaffoldBackgroundColor: Colors.white,
-      ),
+      theme: AppTheme.darkTheme,
       home: const SplashScreen(),
     );
   }

@@ -1,87 +1,39 @@
-:root {
-  font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
-  color: #1f2937;
-  background: linear-gradient(145deg, #fff9f1, #eef6ff);
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-dark-900 text-slate-100 antialiased overflow-x-hidden;
+    margin: 0;
+    min-height: 100vh;
+  }
 }
 
-* {
-  box-sizing: border-box;
+@layer components {
+  .glass-card {
+    @apply bg-white/5 backdrop-blur-xl border border-white/10 shadow-[0_8px_32px_0_rgba(0,0,0,0.3)] rounded-2xl;
+  }
+  
+  .glass-input {
+    @apply w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/50 focus:border-brand-500 transition-all;
+  }
+  
+  .glass-button {
+    @apply w-full bg-brand-600 hover:bg-brand-500 text-white font-semibold py-3 px-6 rounded-xl transition-all shadow-[0_0_15px_rgba(20,184,166,0.3)] hover:shadow-[0_0_25px_rgba(20,184,166,0.5)] disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none;
+  }
 }
 
-body {
-  margin: 0;
-  min-height: 100vh;
+/* Custom scrollbar for webkit */
+::-webkit-scrollbar {
+  width: 8px;
 }
-
-.page {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 24px;
+::-webkit-scrollbar-track {
+  background: transparent;
 }
-
-.card {
-  width: min(640px, 100%);
-  background: #ffffffd9;
-  backdrop-filter: blur(8px);
-  border: 1px solid #dbeafe;
-  border-radius: 16px;
-  padding: 24px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
-  display: grid;
-  gap: 12px;
+::-webkit-scrollbar-thumb {
+  @apply bg-white/10 rounded-full;
 }
-
-h1,
-h2,
-p {
-  margin: 0;
-}
-
-label {
-  display: grid;
-  gap: 8px;
-  font-weight: 600;
-}
-
-input {
-  border: 1px solid #cbd5e1;
-  border-radius: 10px;
-  padding: 8px;
-  background: white;
-}
-
-button {
-  border: 0;
-  border-radius: 10px;
-  padding: 12px 16px;
-  background: #0f766e;
-  color: white;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-button:disabled {
-  background: #94a3b8;
-  cursor: not-allowed;
-}
-
-.muted {
-  color: #475569;
-}
-
-.error {
-  color: #b91c1c;
-}
-
-.result {
-  margin-top: 8px;
-  display: grid;
-  gap: 8px;
-}
-
-.result img {
-  width: 100%;
-  border-radius: 12px;
-  border: 1px solid #cbd5e1;
+::-webkit-scrollbar-thumb:hover {
+  @apply bg-white/20;
 }

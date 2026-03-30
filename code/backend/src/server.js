@@ -72,6 +72,29 @@ app.get("/health", async (_req, res) => {
 app.use("/auth", authSystem.router);
 app.use("/api/tryon", authSystem.authenticate, tryonRouter);
 
+app.use((req, res) => {
+  res.status(404).json({
+    error: "NOT_FOUND",
+    path: req.originalUrl,
+    method: req.method,
+  });
+});
+
+app.use((err, _req, res, _next) => {
+  // Handle malformed JSON payloads from express.json
+  if (err instanceof SyntaxError && "body" in err) {
+    return res.status(400).json({ error: "INVALID_JSON_PAYLOAD" });
+  }
+
+  const status = Number.isInteger(err?.status) ? err.status : 500;
+  const message =
+    status >= 500
+      ? "INTERNAL_SERVER_ERROR"
+      : err?.message || "REQUEST_FAILED";
+
+  return res.status(status).json({ error: message });
+});
+
 const server = app.listen(config.port, () => {
   console.log(`StyleSync API listening on port ${config.port}`);
 });

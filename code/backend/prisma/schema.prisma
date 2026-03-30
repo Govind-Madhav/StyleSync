@@ -78,6 +78,23 @@ model AuthPasswordResetToken {
   @@map("auth_password_reset_tokens")
 }
 
+model AuthPendingRegistration {
+  id           String   @id @default(uuid())
+  identifier   String   @unique
+  passwordHash String   @map("password_hash")
+  name         String?
+  phoneNumber  String?  @map("phone_number")
+  metadata     String   @default("{}")
+  otpTokenHash String   @unique @map("otp_token_hash")
+  otpExpiresAt DateTime @map("otp_expires_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@index([identifier])
+  @@index([otpExpiresAt])
+  @@map("auth_pending_registrations")
+}
+
 model TryOnJob {
   id                 String         @id @default(uuid())
   ownerId            String

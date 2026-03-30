@@ -257,6 +257,72 @@ class PrismaStorageAdapter {
 
         return true;
     }
+
+    async findPendingRegistrationByIdentifier(identifier) {
+        return this.prisma.authPendingRegistration.findUnique({
+            where: { identifier },
+        });
+    }
+
+    async upsertPendingRegistration({
+        identifier,
+        passwordHash,
+        name = null,
+        phoneNumber = null,
+        metadata = {},
+        otpTokenHash,
+        otpExpiresAt,
+    }) {
+        const payload = {
+            passwordHash,
+            name,
+            phoneNumber,
+            metadata: typeof metadata === 'string' ? metadata : JSON.stringify(metadata || {}),
+            otpTokenHash,
+            otpExpiresAt,
+        };
+
+        return this.prisma.authPendingRegistration.upsert({
+            where: { identifier },
+            update: payload,
+            create: {
+                identifier,
+                ...payload,
+            },
+        });
+    }
+
+    async updatePendingRegistrationToken(identifier, otpTokenHash, otpExpiresAt) {
+        return this.prisma.authPendingRegistration.update({
+            where: { identifier },
+            data: {
+                otpTokenHash,
+                otpExpiresAt,
+            },
+        });
+    }
+
+    async findAndConsumePendingRegistrationToken(otpTokenHash) {
+        const now = new Date();
+        const pending = await this.prisma.authPendingRegistration.findFirst({
+            where: {
+                otpTokenHash,
+                otpExpiresAt: {
+                    gt: now,
+                },
+            },
+        });
+
+        if (!pending) {
+            return null;
+        }
+
+        await this.prisma.authPendingRegistration.delete({
+            where: { id: pending.id },
+        });
+
+        return pending;
+    }
 }
 
 module.exports = PrismaStorageAdapter;

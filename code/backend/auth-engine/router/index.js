@@ -8,6 +8,7 @@ const emailVerificationEngine = require('../core/emailVerification');
 const events = require('../core/events');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_REGEX = /^\+?\d{7,15}$/;
 
 const looksLikeEmail = (value) => EMAIL_REGEX.test(String(value || '').trim());
 
@@ -66,20 +67,37 @@ module.exports = function createRouter(options = {}) {
     // --- Register ---
     router.post('/register', async (req, res) => {
         try {
-            const { email, identifier, password, metadata } = req.body;
-            const resolvedIdentifier = identifier || email;
+            const { email, identifier, password, metadata, name, phoneNumber } = req.body;
+            const resolvedIdentifier = String(identifier || email || '').trim().toLowerCase();
+            const normalizedName = String(name || '').trim();
+            const normalizedPhone = String(phoneNumber || '').trim();
 
-            if (!resolvedIdentifier || !password) {
-                return res.status(400).json({ error: 'Identifier and password required' });
+            if (!resolvedIdentifier || !password || !normalizedName || !normalizedPhone) {
+                return res.status(400).json({ error: 'Email, password, name and phone number are required' });
             }
 
-            const user = await identityEngine.createUser({ identifier: resolvedIdentifier, password, metadata });
-            events.emit('registrationSuccess', { userId: user.id });
+            if (!looksLikeEmail(resolvedIdentifier)) {
+                return res.status(400).json({ error: 'A valid email address is required' });
+            }
 
-            const verification = await emailVerificationEngine.requestEmailVerification(resolvedIdentifier);
+            if (!PHONE_REGEX.test(normalizedPhone)) {
+                return res.status(400).json({ error: 'A valid phone number is required (7-15 digits, optional +)' });
+            }
+
+            if (String(password).length < 8) {
+                return res.status(400).json({ error: 'Password must be at least 8 characters' });
+            }
+
+            const verification = await emailVerificationEngine.requestRegistrationVerification({
+                identifier: resolvedIdentifier,
+                password,
+                metadata,
+                name: normalizedName,
+                phoneNumber: normalizedPhone,
+            });
             if (verification && !verification.alreadyVerified) {
                 events.emit(events.EVENTS.EMAIL_VERIFICATION_REQUESTED, {
-                    userId: verification.userId,
+                    userId: verification.userId || null,
                     identifier: verification.identifier,
                     rawToken: verification.rawToken,
                     expiresAt: verification.expiresAt
@@ -87,8 +105,7 @@ module.exports = function createRouter(options = {}) {
             }
 
             return res.status(201).json({
-                message: 'User registered successfully. Please verify your email before login.',
-                userId: user.id
+                message: 'OTP sent. Please verify your email before login.'
             });
         } catch (err) {
             if (err.message === 'IDENTIFIER_IN_USE') {
@@ -255,10 +272,10 @@ module.exports = function createRouter(options = {}) {
                 return res.status(400).json({ error: 'Identifier or email required' });
             }
 
-            const verification = await emailVerificationEngine.requestEmailVerification(resolvedIdentifier);
+            const verification = await emailVerificationEngine.resendVerification(resolvedIdentifier);
             if (verification && !verification.alreadyVerified) {
                 events.emit(events.EVENTS.EMAIL_VERIFICATION_REQUESTED, {
-                    userId: verification.userId,
+                    userId: verification.userId || null,
                     identifier: verification.identifier,
                     rawToken: verification.rawToken,
                     expiresAt: verification.expiresAt

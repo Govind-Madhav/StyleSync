@@ -1,0 +1,13 @@
+{
+  "name": "stylesync-workspace",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev:all": "concurrently -k -n API,INFER,FLUTTER -c cyan,magenta,green \"npm --prefix code/backend run dev\" \"npm --prefix code/backend run dev:inference\" \"powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-flutter.ps1\"",
+    "dev:all:reset": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"& './scripts/kill-dev-ports.ps1'; npm run dev:all\"",
+    "dev:web": "concurrently -k -n API,INFER,WEB -c cyan,magenta,green \"npm --prefix code/backend run dev\" \"npm --prefix code/backend run dev:inference\" \"npm --prefix code/frontend/react run dev\""
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}
