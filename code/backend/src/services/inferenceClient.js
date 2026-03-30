@@ -8,45 +8,63 @@ async function toBase64(filePath) {
   return `data:${mime};base64,${data.toString("base64")}`;
 }
 
-function getPredictionOutputUrl(output) {
-  if (!output) {
+function getItemUrl(item) {
+  if (typeof item === "string") {
+    return item;
+  }
+  if (!item || typeof item !== "object") {
     return null;
   }
-
-  if (typeof output === "string") {
-    return output;
+  if (typeof item.url === "string") {
+    return item.url;
   }
-
-  if (Array.isArray(output)) {
-    for (const item of output) {
-      if (typeof item === "string") {
-        return item;
-      }
-      if (item && typeof item === "object") {
-        if (typeof item.url === "string") {
-          return item.url;
-        }
-        if (item.image && typeof item.image.url === "string") {
-          return item.image.url;
-        }
-      }
-    }
-    return null;
+  if (item.image && typeof item.image.url === "string") {
+    return item.image.url;
   }
-
-  if (typeof output === "object") {
-    if (typeof output.url === "string") {
-      return output.url;
-    }
-    if (output.image && typeof output.image.url === "string") {
-      return output.image.url;
-    }
-  }
-
   return null;
 }
 
-export async function runInference({ jobId, personPath, clothPath, outputPath }) {
+function getPredictionOutputUrl(output) {
+  if (!output) return null;
+  if (Array.isArray(output)) {
+    for (const item of output) {
+      const url = getItemUrl(item);
+      if (url) return url;
+    }
+    return null;
+  }
+  return getItemUrl(output);
+}
+
+async function resolveReplicateVersionFromModel(modelSlug) {
+  const [owner, name] = String(modelSlug || "").split("/");
+  if (!owner || !name) {
+    throw new Error("REPLICATE_MODEL must be in owner/model format");
+  }
+
+  const modelResponse = await fetch(`https://api.replicate.com/v1/models/${owner}/${name}`, {
+    headers: {
+      "Authorization": `Token ${config.replicateApiToken}`,
+    },
+  });
+
+  if (!modelResponse.ok) {
+    const details = await modelResponse.text();
+    throw new Error(
+      `Replicate model lookup failed (${modelResponse.status}): ${details}`,
+    );
+  }
+
+  const modelJson = await modelResponse.json();
+  const version = modelJson?.latest_version?.id;
+  if (!version) {
+    throw new Error("Replicate model lookup did not return latest_version.id");
+  }
+
+  return version;
+}
+
+function ensureInferenceConfig() {
   if (!config.replicateApiToken) {
     throw new Error("REPLICATE_API_TOKEN is missing from environment variables");
   }
@@ -54,10 +72,9 @@ export async function runInference({ jobId, personPath, clothPath, outputPath })
   if (!config.replicateModel && !config.replicateVersion) {
     throw new Error("Set REPLICATE_MODEL or REPLICATE_VERSION in environment variables");
   }
+}
 
-  const personBase64 = await toBase64(personPath);
-  const clothBase64 = await toBase64(clothPath);
-
+function buildInputPayload(personBase64, clothBase64) {
   const inputPayload = {
     [config.replicatePersonInputKey]: personBase64,
     [config.replicateClothInputKey]: clothBase64,
@@ -67,12 +84,7 @@ export async function runInference({ jobId, personPath, clothPath, outputPath })
     inputPayload.category = config.replicateCategory;
   }
 
-  // IDM-VTON suggests using force_dc with dresses.
-  if (String(config.replicateCategory).toLowerCase() === "dresses") {
-    inputPayload.force_dc = true;
-  }
-
-  if (config.replicateForceDc) {
+  if (String(config.replicateCategory).toLowerCase() === "dresses" || config.replicateForceDc) {
     inputPayload.force_dc = true;
   }
 
@@ -84,15 +96,14 @@ export async function runInference({ jobId, personPath, clothPath, outputPath })
     inputPayload.crop = true;
   }
 
-  const createPayload = {
-    input: inputPayload,
-  };
+  return inputPayload;
+}
 
-  if (config.replicateVersion) {
-    createPayload.version = config.replicateVersion;
-  } else {
-    createPayload.model = config.replicateModel;
-  }
+async function createPrediction(inputPayload) {
+  const createPayload = { input: inputPayload };
+  createPayload.version = config.replicateVersion
+    ? config.replicateVersion
+    : await resolveReplicateVersionFromModel(config.replicateModel);
 
   const createResponse = await fetch("https://api.replicate.com/v1/predictions", {
     method: "POST",
@@ -108,39 +119,61 @@ export async function runInference({ jobId, personPath, clothPath, outputPath })
     throw new Error(`Replicate create prediction failed (${createResponse.status}): ${details}`);
   }
 
-  let prediction = await createResponse.json();
+  return createResponse.json();
+}
+
+function ensurePredictionActive(prediction, startedAt) {
+  if (prediction.status === "failed" || prediction.status === "canceled") {
+    throw new Error(
+      `Replicate prediction ${prediction.status}: ${prediction.error || "unknown error"}`,
+    );
+  }
+
+  if (Date.now() - startedAt > config.inferenceTimeoutMs) {
+    throw new Error("Replicate prediction timed out");
+  }
+
+  if (!prediction.urls?.get) {
+    throw new Error("Replicate prediction missing status URL");
+  }
+}
+
+async function fetchPredictionStatus(statusUrl) {
+  const statusResponse = await fetch(statusUrl, {
+    headers: {
+      "Authorization": `Token ${config.replicateApiToken}`,
+    },
+  });
+
+  if (!statusResponse.ok) {
+    const details = await statusResponse.text();
+    throw new Error(`Replicate status check failed (${statusResponse.status}): ${details}`);
+  }
+
+  return statusResponse.json();
+}
+
+async function waitForPredictionCompletion(initialPrediction) {
+  let prediction = initialPrediction;
   const startedAt = Date.now();
 
   while (prediction.status !== "succeeded") {
-    if (prediction.status === "failed" || prediction.status === "canceled") {
-      throw new Error(
-        `Replicate prediction ${prediction.status}: ${prediction.error || "unknown error"}`,
-      );
-    }
-
-    if (Date.now() - startedAt > config.inferenceTimeoutMs) {
-      throw new Error("Replicate prediction timed out");
-    }
-
-    if (!prediction.urls?.get) {
-      throw new Error("Replicate prediction missing status URL");
-    }
-
+    ensurePredictionActive(prediction, startedAt);
     await new Promise((resolve) => setTimeout(resolve, config.replicatePollMs));
-
-    const statusResponse = await fetch(prediction.urls.get, {
-      headers: {
-        "Authorization": `Token ${config.replicateApiToken}`,
-      },
-    });
-
-    if (!statusResponse.ok) {
-      const details = await statusResponse.text();
-      throw new Error(`Replicate status check failed (${statusResponse.status}): ${details}`);
-    }
-
-    prediction = await statusResponse.json();
+    prediction = await fetchPredictionStatus(prediction.urls.get);
   }
+
+  return prediction;
+}
+
+export async function runInference({ jobId, personPath, clothPath, outputPath }) {
+  ensureInferenceConfig();
+
+  const personBase64 = await toBase64(personPath);
+  const clothBase64 = await toBase64(clothPath);
+  const inputPayload = buildInputPayload(personBase64, clothBase64);
+  const createdPrediction = await createPrediction(inputPayload);
+  const prediction = await waitForPredictionCompletion(createdPrediction);
 
   const outputUrl = getPredictionOutputUrl(prediction.output);
   if (!outputUrl) {

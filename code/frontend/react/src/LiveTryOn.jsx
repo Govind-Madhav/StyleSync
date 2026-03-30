@@ -1,99 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, Upload, AlertCircle } from "lucide-react";
 
-function colorDistanceSq(r1, g1, b1, r2, g2, b2) {
-  const dr = r1 - r2;
-  const dg = g1 - g2;
-  const db = b1 - b2;
-  return dr * dr + dg * dg + db * db;
-}
-
-function clamp(value, min, max) {
-  return Math.max(min, Math.min(max, value));
-}
-
-async function removeGarmentBackground(file, tolerance = 46, edgeSoftness = 22) {
+async function removeGarmentBackground(file, _tolerance = 46, _edgeSoftness = 22) {
   // NOTE: Feature temporarily disabled by request.
   // Returning the original file keeps uploads visible and avoids aggressive foreground erasure.
-  // Keep the implementation below for future re-enable/tuning.
   return file;
-
-  const bitmap = await createImageBitmap(file);
-  const canvas = document.createElement("canvas");
-  canvas.width = bitmap.width;
-  canvas.height = bitmap.height;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) throw new Error("Canvas not supported");
-
-  ctx.drawImage(bitmap, 0, 0);
-  const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const data = imageData.data;
-
-  // Estimate background color from corners (works for plain backgrounds).
-  const corners = [
-    [0, 0],
-    [canvas.width - 1, 0],
-    [0, canvas.height - 1],
-    [canvas.width - 1, canvas.height - 1],
-  ];
-
-  let bgR = 0;
-  let bgG = 0;
-  let bgB = 0;
-  for (const [x, y] of corners) {
-    const i = (y * canvas.width + x) * 4;
-    bgR += data[i];
-    bgG += data[i + 1];
-    bgB += data[i + 2];
-  }
-  bgR = Math.round(bgR / corners.length);
-  bgG = Math.round(bgG / corners.length);
-  bgB = Math.round(bgB / corners.length);
-
-  const hard = tolerance * tolerance;
-  const soft = (tolerance + edgeSoftness) * (tolerance + edgeSoftness);
-  let opaqueCount = 0;
-
-  for (let i = 0; i < data.length; i += 4) {
-    const r = data[i];
-    const g = data[i + 1];
-    const b = data[i + 2];
-
-    const d2 = colorDistanceSq(r, g, b, bgR, bgG, bgB);
-
-    if (d2 <= hard) {
-      data[i + 3] = 0;
-      continue;
-    }
-
-    if (d2 < soft) {
-      const t = (d2 - hard) / Math.max(1, (soft - hard));
-      const alpha = clamp(Math.round(255 * t), 0, 255);
-      data[i + 3] = Math.min(data[i + 3], alpha);
-    }
-
-    if (data[i + 3] > 25) {
-      opaqueCount += 1;
-    }
-  }
-
-  const totalPixels = canvas.width * canvas.height;
-  const foregroundRatio = opaqueCount / Math.max(1, totalPixels);
-  if (foregroundRatio < 0.03) {
-    throw new Error("Foreground too small after background removal");
-  }
-
-  ctx.putImageData(imageData, 0, 0);
-  return await new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (!blob) {
-        reject(new Error("Failed to export processed garment"));
-        return;
-      }
-      const out = new File([blob], `bg-removed-${file.name.replace(/\s+/g, "-")}`, { type: "image/png" });
-      resolve(out);
-    }, "image/png");
-  });
 }
 
 export default function LiveTryOn() {
@@ -103,7 +14,7 @@ export default function LiveTryOn() {
   const [clothImage, setClothImage] = useState(null);
   const [clothFile, setClothFile] = useState(null);
   const [isRemovingBg, setIsRemovingBg] = useState(false);
-  const [fitScale, setFitScale] = useState(2.0);
+  const [fitScale, setFitScale] = useState(2);
   const [fitYOffset, setFitYOffset] = useState(0.12);
   const [clothOpacity, setClothOpacity] = useState(0.9);
   const [bgTolerance, setBgTolerance] = useState(46);
@@ -112,13 +23,13 @@ export default function LiveTryOn() {
   const [bgNotice, setBgNotice] = useState("");
 
   useEffect(() => {
-    // MediaPipe relies on these global window objects from the CDN
-    if (!window.Pose || !window.Camera) {
+    // MediaPipe relies on these global objects from the CDN
+    if (!globalThis.Pose || !globalThis.Camera) {
       console.error("MediaPipe not loaded from CDN");
       return;
     }
 
-    const pose = new window.Pose({
+    const pose = new globalThis.Pose({
       locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`,
     });
 
@@ -163,7 +74,6 @@ export default function LiveTryOn() {
         const x2 = rightShoulder.x * width;
         const y2 = rightShoulder.y * height;
 
-        const hipMidX = ((leftHip.x + rightHip.x) / 2) * width;
         const hipMidY = ((leftHip.y + rightHip.y) / 2) * height;
 
         const shoulderWidth = Math.hypot(x2 - x1, y2 - y1);
@@ -191,8 +101,6 @@ export default function LiveTryOn() {
           );
           canvasCtx.restore();
 
-          // Prevent unused vars if future tuning hides this anchor.
-          void hipMidX;
         }
       }
       canvasCtx.restore();
@@ -201,7 +109,7 @@ export default function LiveTryOn() {
     let cameraInstance = null;
 
     if (videoRef.current) {
-      cameraInstance = new window.Camera(videoRef.current, {
+      cameraInstance = new globalThis.Camera(videoRef.current, {
         onFrame: async () => {
           if (videoRef.current) {
             await pose.send({ image: videoRef.current });
@@ -227,7 +135,7 @@ export default function LiveTryOn() {
       setBgNotice("");
       if (!autoBgRemove) {
         setClothFile(file);
-        const img = new window.Image();
+        const img = new globalThis.Image();
         img.src = URL.createObjectURL(file);
         img.onload = () => setClothImage(img);
         return;
@@ -238,14 +146,14 @@ export default function LiveTryOn() {
         const processed = await removeGarmentBackground(file, bgTolerance, bgSoftness);
         setClothFile(processed);
 
-        const img = new window.Image();
+        const img = new globalThis.Image();
         img.src = URL.createObjectURL(processed);
         img.onload = () => setClothImage(img);
       } catch (err) {
         console.error("Background removal failed, using original image", err);
         setBgNotice("Auto background removal was too aggressive. Using original image.");
         setClothFile(file);
-        const img = new window.Image();
+        const img = new globalThis.Image();
         img.src = URL.createObjectURL(file);
         img.onload = () => setClothImage(img);
       } finally {
@@ -346,7 +254,7 @@ export default function LiveTryOn() {
                 checked={autoBgRemove}
                 onChange={(e) => setAutoBgRemove(e.target.checked)}
               />
-              Auto remove background on upload (disabled by default)
+              <span>Auto remove background on upload (disabled by default)</span>
             </label>
 
             {bgNotice && (
