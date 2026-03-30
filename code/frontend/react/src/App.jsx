@@ -271,8 +271,9 @@ function StaticTryOn({ token }) {
 
       let attempts = 0;
       const poll = async () => {
-        const jobRes = await fetch(`${API_BASE}/api/tryon/jobs/${createData.jobId}`, {
-          headers: { "Authorization": `Bearer ${token}` }
+        const jobRes = await fetch(`${API_BASE}/api/tryon/jobs/${createData.jobId}?t=${Date.now()}`, {
+          headers: { "Authorization": `Bearer ${token}` },
+          cache: "no-store",
         });
         const jobData = await jobRes.json();
         if (!jobRes.ok) throw new Error(jobData.message || "Failed to fetch job status");
@@ -280,7 +281,11 @@ function StaticTryOn({ token }) {
         setStatus(jobData.status);
 
         if (jobData.status === "completed" || jobData.status === "COMPLETED") {
-          setResultUrl(`${API_BASE}${jobData.resultUrl || ""}`);
+          const resolvedResultUrl = jobData.resultAbsoluteUrl || (jobData.resultUrl ? `${API_BASE}${jobData.resultUrl}` : "");
+          if (!resolvedResultUrl) {
+            throw new Error("Job completed but result URL is missing");
+          }
+          setResultUrl(resolvedResultUrl);
           return;
         }
         if (jobData.status === "failed" || jobData.status === "FAILED") {

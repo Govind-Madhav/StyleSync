@@ -180,6 +180,7 @@ router.get("/jobs/:jobId", async (req, res) => {
       return res.status(404).json({ error: "Job not found" });
     }
 
+    res.set("Cache-Control", "no-store");
     return res.json(toApiJob(job));
   } catch (err) {
     return res.status(500).json({

@@ -41,7 +41,14 @@ app.use(
 );
 app.use(express.json({ limit: "1mb" }));
 app.use(apiRateLimiter);
-app.use("/output", express.static(config.outputDir));
+app.use(
+  "/output",
+  express.static(config.outputDir, {
+    setHeaders: (res) => {
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    },
+  }),
+);
 
 app.get("/health", async (_req, res) => {
   try {
