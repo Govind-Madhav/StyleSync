@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../theme/app_theme.dart';
+import '../services/session_store.dart';
 import 'home_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -97,8 +97,7 @@ class _LoginScreenState extends State<LoginScreen> {
         }
         if (token == null) throw Exception("No token received");
 
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('accessToken', token);
+        SessionStore.setAccessToken(token);
 
         if (!mounted) return;
         Navigator.pushReplacement(
@@ -156,8 +155,7 @@ class _LoginScreenState extends State<LoginScreen> {
       }
       if (token == null) throw Exception("No token received after verification");
 
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('accessToken', token);
+      SessionStore.setAccessToken(token);
 
       if (!mounted) return;
       Navigator.pushReplacement(

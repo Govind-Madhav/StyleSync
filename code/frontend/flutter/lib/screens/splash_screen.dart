@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:stylesync_app/screens/home_screen.dart';
 import 'package:stylesync_app/screens/login_screen.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:stylesync_app/theme/app_theme.dart';
+import 'package:stylesync_app/services/session_store.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -20,14 +20,11 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> _checkAuth() async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('accessToken');
-    
     // Quick delay for splash effect
     await Future.delayed(const Duration(seconds: 1));
     
     if (!mounted) return;
-    if (token != null && token.isNotEmpty) {
+    if (SessionStore.isLoggedIn) {
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (_) => const HomeScreen()),

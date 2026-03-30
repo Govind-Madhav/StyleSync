@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
+import '../services/session_store.dart';
 
 class ResultScreen extends StatefulWidget {
   final File user;
@@ -49,8 +49,7 @@ class _ResultScreenState extends State<ResultScreen> {
     try {
       setState(() => status = "Uploading images...");
 
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('accessToken');
+      final token = SessionStore.accessToken;
       if (token == null) {
         throw Exception("You are not logged in.");
       }
