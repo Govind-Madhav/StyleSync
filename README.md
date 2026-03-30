@@ -31,57 +31,158 @@ StyleSync/
 - Backend owns auth, uploads, job orchestration, status, and result delivery.
 - Inference can be a separate service behind the API.
 
-## Quick Start
+## Start Everything (Windows)
 
-### Flutter app (existing)
+Use this section when you want the full local stack running: backend API, inference service, and frontend.
 
-```bash
-cd code/frontend/flutter
-flutter pub get
-flutter run
-```
+### 1. Prerequisites
 
-### React web app (new)
+- Node.js 18+
+- npm 9+
+- Python 3.10+
+- PostgreSQL running locally
+- Flutter SDK (for Flutter app)
 
-```bash
-cd code/frontend/react
+### 2. First-Time Setup
+
+From project root:
+
+```powershell
+cd "E:\My projects\StyleSync"
 npm install
-npm run dev
 ```
 
-### Node API (new)
+Backend setup:
 
-```bash
-cd code/backend
+```powershell
+cd code\backend
 npm install
 copy .env.example .env
 npm run prisma:generate
 npm run prisma:migrate -- --name init
-npm run dev
 ```
 
-Start worker in a separate terminal:
+Set required values in `code/backend/.env`:
 
-```bash
-cd code/backend
-npm run dev:worker
-```
+- `DATABASE_URL` (local PostgreSQL connection)
+- `REPLICATE_API_TOKEN` (required for static try-on inference)
+- `REPLICATE_MODEL` or `REPLICATE_VERSION` (choose one)
+- SMTP fields if you want OTP over email:
+	- `SMTP_HOST`
+	- `SMTP_PORT`
+	- `SMTP_SECURE`
+	- `SMTP_USER`
+	- `SMTP_PASS`
+	- `SMTP_FROM`
 
-### Python inference service (new)
+Python inference setup:
 
-```bash
-cd code/backend/inference-python
+```powershell
+cd ..\inference-python
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
+```
+
+React setup:
+
+```powershell
+cd ..\..\frontend\react
+npm install
+```
+
+Flutter setup:
+
+```powershell
+cd ..\flutter
+flutter pub get
+```
+
+### 3. Fastest Way To Run Everything
+
+From project root:
+
+```powershell
+cd "E:\My projects\StyleSync"
+npm run dev:all
+```
+
+What this starts:
+
+1. Node API on `http://localhost:4000`
+2. Python inference service on `http://localhost:8000`
+3. Flutter Windows app
+
+If ports are already in use, run:
+
+```powershell
+npm run dev:all:reset
+```
+
+### 4. Run Web Instead Of Flutter
+
+From project root:
+
+```powershell
+cd "E:\My projects\StyleSync"
+npm run dev:web
+```
+
+This starts:
+
+1. Node API on `http://localhost:4000`
+2. Python inference service on `http://localhost:8000`
+3. React web app (Vite) on `http://localhost:5173`
+
+### 5. Manual Start (3 Terminals)
+
+If you prefer running each service manually:
+
+Terminal 1 (API):
+
+```powershell
+cd "E:\My projects\StyleSync\code\backend"
+npm run dev
+```
+
+Terminal 2 (Inference):
+
+```powershell
+cd "E:\My projects\StyleSync\code\backend"
 npm run dev:inference
 ```
 
-Start both services for full backend flow:
+Terminal 3:
 
-1. Python inference service on port 8000
-2. Node API on port 4000
-3. Node worker process for queue consumption
+- React:
+
+```powershell
+cd "E:\My projects\StyleSync\code\frontend\react"
+npm run dev
+```
+
+- Or Flutter:
+
+```powershell
+cd "E:\My projects\StyleSync\code\frontend\flutter"
+flutter run -d windows
+```
+
+### 6. Health Checks
+
+- API health: `GET http://localhost:4000/health`
+- Inference health: `GET http://localhost:8000/health`
+
+If login/register fails from app, first confirm backend API is up on port 4000.
+
+### 7. Stop Services
+
+- If started with `dev:all` or `dev:web`, press `Ctrl + C` once in that terminal.
+- To force clear API/inference ports:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/kill-dev-ports.ps1
+```
 
 Request headers required by backend endpoints:
 
