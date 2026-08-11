@@ -5,6 +5,7 @@ const MockStorageAdapter = require('../../adapters/storage/mock');
 
 describe('API Integration Flows', () => {
     let app, authSystem, mockAdapter;
+    let verificationTokens;
 
     beforeAll(() => {
         app = express();
@@ -33,6 +34,11 @@ describe('API Integration Flows', () => {
             refreshExpiryMs: 1000 * 60 * 60 * 24 // 1 day
         });
 
+        verificationTokens = new Map();
+        authSystem.onEmailVerificationRequested(({ identifier, rawToken }) => {
+            verificationTokens.set(identifier, rawToken);
+        });
+
         app.use('/auth', authSystem.router);
 
         // Protected test route
@@ -56,14 +62,86 @@ describe('API Integration Flows', () => {
 
     let userId, accessToken, refreshToken, sessionId;
 
+    test('0. Register validation rejects missing required parameters', async () => {
+        const missingEmail = await request(app)
+            .post('/auth/register')
+            .send({ password: 'secure_password', name: 'Test User', phoneNumber: '+15550001111' });
+        expect(missingEmail.statusCode).toBe(400);
+
+        const missingPassword = await request(app)
+            .post('/auth/register')
+            .send({ email: 'missing-pass@test.com', name: 'Test User', phoneNumber: '+15550001111' });
+        expect(missingPassword.statusCode).toBe(400);
+
+        const missingName = await request(app)
+            .post('/auth/register')
+            .send({ email: 'missing-name@test.com', password: 'secure_password', phoneNumber: '+15550001111' });
+        expect(missingName.statusCode).toBe(400);
+
+        const missingPhone = await request(app)
+            .post('/auth/register')
+            .send({ email: 'missing-phone@test.com', password: 'secure_password', name: 'Test User' });
+        expect(missingPhone.statusCode).toBe(400);
+    });
+
+    test('0b. Register validation rejects invalid parameter formats', async () => {
+        const invalidEmail = await request(app)
+            .post('/auth/register')
+            .send({
+                email: 'not-an-email',
+                password: 'secure_password',
+                name: 'Test User',
+                phoneNumber: '+15550001111',
+            });
+        expect(invalidEmail.statusCode).toBe(400);
+
+        const shortPassword = await request(app)
+            .post('/auth/register')
+            .send({
+                email: 'short-pass@test.com',
+                password: 'short',
+                name: 'Test User',
+                phoneNumber: '+15550001111',
+            });
+        expect(shortPassword.statusCode).toBe(400);
+
+        const invalidPhone = await request(app)
+            .post('/auth/register')
+            .send({
+                email: 'bad-phone@test.com',
+                password: 'secure_password',
+                name: 'Test User',
+                phoneNumber: 'abc-123',
+            });
+        expect(invalidPhone.statusCode).toBe(400);
+    });
+
     test('1. Register successfully', async () => {
         const res = await request(app)
             .post('/auth/register')
-            .send({ email: 'flow@test.com', password: 'secure_password' });
+            .send({
+                email: 'flow@test.com',
+                password: 'secure_password',
+                name: 'Flow Tester',
+                phoneNumber: '+15551234567',
+            });
 
         expect(res.statusCode).toBe(201);
-        expect(res.body.userId).toBeDefined();
-        userId = res.body.userId;
+        expect(res.body.message).toBeDefined();
+
+        const verificationToken = verificationTokens.get('flow@test.com');
+        expect(verificationToken).toBeDefined();
+
+        const verifyRes = await request(app)
+            .post('/auth/verify-email')
+            .send({ token: verificationToken });
+
+        expect(verifyRes.statusCode).toBe(200);
+
+        const createdUser = await mockAdapter.findUserByIdentifier('flow@test.com');
+        expect(createdUser).toBeDefined();
+        expect(createdUser.email_verified).toBe(true);
+        userId = createdUser.id;
     });
 
     test('2. Login successfully returns tokens', async () => {
@@ -80,6 +158,18 @@ describe('API Integration Flows', () => {
         sessionId = res.body.sessionId;
 
         expect(sessionId).toBeDefined();
+    });
+
+    test('2b. Login validation rejects missing parameters', async () => {
+        const missingIdentifier = await request(app)
+            .post('/auth/login')
+            .send({ password: 'secure_password' });
+        expect(missingIdentifier.statusCode).toBe(400);
+
+        const missingPassword = await request(app)
+            .post('/auth/login')
+            .send({ email: 'flow@test.com' });
+        expect(missingPassword.statusCode).toBe(400);
     });
 
     test('3. Access protected route with valid token', async () => {

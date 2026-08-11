@@ -5,6 +5,7 @@ const MockStorageAdapter = require('../../adapters/storage/mock');
 
 describe('Security Integrations & Attack Resistance', () => {
     let app, authSystem, mockAdapter, sessionId, oldRefreshToken, currentRefreshToken;
+    let verificationTokens;
 
     beforeAll(() => {
         app = express();
@@ -21,13 +22,36 @@ describe('Security Integrations & Attack Resistance', () => {
             jwtSecret: 'super-secret'
         });
 
+        verificationTokens = new Map();
+        authSystem.onEmailVerificationRequested(({ identifier, rawToken }) => {
+            verificationTokens.set(identifier, rawToken);
+        });
+
         app.use('/auth', authSystem.router);
     });
 
     test('Setup: Register and Login', async () => {
-        await request(app).post('/auth/register').send({ email: 'sec@test.com', password: 'pass' });
-        const loginRes = await request(app).post('/auth/login').send({ email: 'sec@test.com', password: 'pass' });
+        const registerRes = await request(app).post('/auth/register').send({
+            email: 'sec@test.com',
+            password: 'secure_pass_123',
+            name: 'Security Tester',
+            phoneNumber: '+15557654321',
+        });
+        expect(registerRes.statusCode).toBe(201);
 
+        const verificationToken = verificationTokens.get('sec@test.com');
+        expect(verificationToken).toBeDefined();
+
+        const verifyRes = await request(app)
+            .post('/auth/verify-email')
+            .send({ token: verificationToken });
+        expect(verifyRes.statusCode).toBe(200);
+
+        const loginRes = await request(app)
+            .post('/auth/login')
+            .send({ email: 'sec@test.com', password: 'secure_pass_123' });
+
+        expect(loginRes.statusCode).toBe(200);
         oldRefreshToken = loginRes.body.refreshToken;
         sessionId = loginRes.body.sessionId;
         expect(sessionId).toBeDefined();

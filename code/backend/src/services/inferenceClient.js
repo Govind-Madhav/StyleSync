@@ -1,5 +1,6 @@
 import { config } from "../config.js";
 import fs from "node:fs/promises";
+import { existsSync } from "node:fs";
 
 async function toBase64(filePath) {
   const data = await fs.readFile(filePath);
@@ -201,7 +202,21 @@ export async function runInference({ jobId, personPath, clothPath, outputPath, o
   }
 
   const arrayBuffer = await imgResponse.arrayBuffer();
+  if (!arrayBuffer || arrayBuffer.byteLength === 0) {
+    throw new Error("Downloaded image is empty");
+  }
+
   await fs.writeFile(outputPath, Buffer.from(arrayBuffer));
+
+  // Verify file was written successfully
+  if (!existsSync(outputPath)) {
+    throw new Error(`Failed to save image to ${outputPath}: file does not exist after write`);
+  }
+
+  const stats = await fs.stat(outputPath);
+  if (stats.size === 0) {
+    throw new Error(`Image file saved but is empty at ${outputPath}`);
+  }
 
   return { jobId, resultPath: outputPath };
 }

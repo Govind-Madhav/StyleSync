@@ -4,6 +4,8 @@ class MockStorageAdapter {
         this.users = new Map();
         this.sessions = new Map();
         this.passwordResetTokens = new Map();
+        this.emailVerificationTokens = new Map();
+        this.pendingRegistrations = new Map();
     }
 
     // IDENTITY CONTRACT
@@ -17,6 +19,8 @@ class MockStorageAdapter {
             identifier,
             password_hash: passwordHash,
             is_active: true,
+            email_verified: false,
+            email_verified_at: null,
             metadata,
             created_at: new Date(),
             updated_at: new Date()
@@ -115,6 +119,97 @@ class MockStorageAdapter {
         record.usedAt = new Date();
         this.passwordResetTokens.set(tokenHash, record);
         return { userId: record.userId };
+    }
+
+    // EMAIL VERIFICATION CONTRACT
+    async createEmailVerificationToken(userId, tokenHash, expiresAt) {
+        const id = `verify_${Math.random().toString(36).substring(2, 11)}`;
+        const record = { id, userId, tokenHash, expiresAt, usedAt: null };
+        this.emailVerificationTokens.set(tokenHash, record);
+        return record;
+    }
+
+    async findAndConsumeEmailVerificationToken(tokenHash) {
+        const record = this.emailVerificationTokens.get(tokenHash);
+        if (!record || record.usedAt || record.expiresAt < new Date()) return null;
+        record.usedAt = new Date();
+        this.emailVerificationTokens.set(tokenHash, record);
+        return { userId: record.userId };
+    }
+
+    async markEmailVerified(userId) {
+        const user = this.users.get(userId);
+        if (!user) throw new Error('User not found');
+
+        user.email_verified = true;
+        user.email_verified_at = new Date();
+        user.updated_at = new Date();
+
+        this.users.set(user.id, user);
+        this.users.set(user.identifier, user);
+        return true;
+    }
+
+    // PENDING REGISTRATION CONTRACT
+    async findPendingRegistrationByIdentifier(identifier) {
+        return this.pendingRegistrations.get(identifier) || null;
+    }
+
+    async upsertPendingRegistration({
+        identifier,
+        passwordHash,
+        name = null,
+        phoneNumber = null,
+        metadata = {},
+        otpTokenHash,
+        otpExpiresAt,
+    }) {
+        const payload = {
+            id: `pending_${Math.random().toString(36).substring(2, 11)}`,
+            identifier,
+            passwordHash,
+            name,
+            phoneNumber,
+            metadata: typeof metadata === 'string' ? metadata : JSON.stringify(metadata || {}),
+            otpTokenHash,
+            otpExpiresAt,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        };
+
+        this.pendingRegistrations.set(identifier, payload);
+        return payload;
+    }
+
+    async updatePendingRegistrationToken(identifier, otpTokenHash, otpExpiresAt) {
+        const pending = this.pendingRegistrations.get(identifier);
+        if (!pending) throw new Error('Pending registration not found');
+
+        pending.otpTokenHash = otpTokenHash;
+        pending.otpExpiresAt = otpExpiresAt;
+        pending.updatedAt = new Date();
+
+        this.pendingRegistrations.set(identifier, pending);
+        return pending;
+    }
+
+    async findAndConsumePendingRegistrationToken(otpTokenHash) {
+        const now = new Date();
+        let found = null;
+
+        for (const pending of this.pendingRegistrations.values()) {
+            if (pending.otpTokenHash === otpTokenHash && pending.otpExpiresAt > now) {
+                found = pending;
+                break;
+            }
+        }
+
+        if (!found) {
+            return null;
+        }
+
+        this.pendingRegistrations.delete(found.identifier);
+        return found;
     }
 }
 

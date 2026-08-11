@@ -12,6 +12,22 @@ const app = express();
 const authSystem = createAuthSystem(config);
 const mailer = createMailer(config);
 
+function parseUserMetadata(metadata) {
+  if (!metadata) {
+    return {};
+  }
+
+  if (typeof metadata === "object") {
+    return metadata;
+  }
+
+  try {
+    return JSON.parse(String(metadata));
+  } catch {
+    return {};
+  }
+}
+
 function isAllowedCorsOrigin(origin) {
   if (!origin) {
     return true;
@@ -90,8 +106,18 @@ app.use(apiRateLimiter);
 app.use(
   "/output",
   express.static(config.outputDir, {
-    setHeaders: (res) => {
+    setHeaders: (res, path) => {
+      // Allow CORS access to images
       res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      
+      // Cache images for 1 hour (they're immutable by job ID)
+      if (path.endsWith(".png") || path.endsWith(".jpg") || path.endsWith(".jpeg")) {
+        res.setHeader("Cache-Control", "public, max-age=3600, immutable");
+        res.setHeader("Content-Type", "image/png");
+      } else {
+        res.setHeader("Cache-Control", "no-store");
+      }
     },
   }),
 );
@@ -123,6 +149,47 @@ app.get("/health", async (_req, res) => {
 });
 
 app.use("/auth", authSystem.router);
+app.get("/auth/me", authSystem.authenticate, async (req, res) => {
+  try {
+    const userId = req.identity?.id;
+    if (!userId) {
+      return res.status(401).json({ error: "UNAUTHORIZED" });
+    }
+
+    const user = await prisma.authUser.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        identifier: true,
+        emailVerified: true,
+        metadata: true,
+        createdAt: true,
+      },
+    });
+
+    if (!user) {
+      return res.status(404).json({ error: "USER_NOT_FOUND" });
+    }
+
+    const metadata = parseUserMetadata(user.metadata);
+
+    return res.json({
+      user: {
+        id: user.id,
+        email: user.identifier,
+        identifier: user.identifier,
+        emailVerified: user.emailVerified,
+        name: metadata?.name || null,
+        phoneNumber: metadata?.phoneNumber || null,
+        createdAt: user.createdAt,
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({
+      error: err instanceof Error ? err.message : "Failed to fetch user profile",
+    });
+  }
+});
 app.use("/api/tryon", authSystem.authenticate, tryonRouter);
 
 app.use((req, res) => {
