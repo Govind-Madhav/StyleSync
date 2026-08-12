@@ -1,10 +1,18 @@
-import { useState, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Background3D from "./components/Background3D";
 import LiveTryOn from "./LiveTryOn";
 import { Camera, Image as ImageIcon, Loader2, Sparkles, LogOut, ShieldCheck, Mail, Lock, User, Phone } from "lucide-react";
 import "./styles.css";
 
 const API_BASE = "http://localhost:4000";
+
+async function parseJsonSafe(response) {
+  try {
+    return await response.json();
+  } catch {
+    return {};
+  }
+}
 
 function AuthScreen({ onLogin }) {
   const [isLogin, setIsLogin] = useState(true);
@@ -36,7 +44,7 @@ function AuthScreen({ onLogin }) {
         body: JSON.stringify(payload),
       });
 
-      const data = await res.json();
+      const data = await parseJsonSafe(res);
 
       if (!res.ok) {
         throw new Error(data.message || data.error || "Authentication failed");
@@ -45,7 +53,7 @@ function AuthScreen({ onLogin }) {
       if (isLogin) {
         const token = data.accessToken || data.tokens?.access?.token;
         if (!token) throw new Error("No access token provided by server");
-        onLogin(token);
+        await onLogin(token);
       } else {
         setStep(2);
         setError("");
@@ -70,7 +78,7 @@ function AuthScreen({ onLogin }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token: otp }),
       });
-      const verifyData = await verifyRes.json();
+      const verifyData = await parseJsonSafe(verifyRes);
       if (!verifyRes.ok) throw new Error(verifyData.message || verifyData.error || "OTP Verification failed");
 
       const loginRes = await fetch(`${API_BASE}/auth/login`, {
@@ -78,13 +86,13 @@ function AuthScreen({ onLogin }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ identifier, password }),
       });
-      const loginData = await loginRes.json();
+      const loginData = await parseJsonSafe(loginRes);
       if (!loginRes.ok) throw new Error(loginData.message || loginData.error || "Login failed after verification");
 
       const token = loginData.accessToken || loginData.tokens?.access?.token;
       if (!token) throw new Error("No access token provided after verification login");
       
-      onLogin(token);
+      await onLogin(token);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Invalid OTP or Error");
     } finally {
@@ -243,21 +251,15 @@ function StaticTryOn({ token }) {
   const [jobId, setJobId] = useState("");
   const [status, setStatus] = useState("idle");
   const [resultUrl, setResultUrl] = useState("");
+  const [resultImageError, setResultImageError] = useState("");
   const [error, setError] = useState("");
 
   const canSubmit = useMemo(() => personImage && clothImage, [personImage, clothImage]);
 
-  const parseJsonSafe = async (response) => {
-    try {
-      return await response.json();
-    } catch {
-      return {};
-    }
-  };
-
   const onGenerate = async () => {
     if (!canSubmit) return;
     setError("");
+    setResultImageError("");
     setStatus("uploading");
     setResultUrl("");
 
@@ -285,50 +287,94 @@ function StaticTryOn({ token }) {
       setStatus("processing");
 
       let attempts = 0;
-      const poll = async () => {
-        let jobRes;
-        let jobData = {};
-        let lastError;
+      const maxAttempts = 60;
+      const baseDelay = 1000;
 
+      const poll = async () => {
+        let jobRes = null;
+        let jobData = {};
+        let lastError = null;
+
+        // Retry up to 3 times with exponential backoff within this poll
         for (let retry = 0; retry < 3; retry += 1) {
           try {
             jobRes = await fetch(`${API_BASE}/api/tryon/jobs/${createData.jobId}?t=${Date.now()}`, {
               headers: { "Authorization": `Bearer ${token}` },
               cache: "no-store",
+              signal: AbortSignal.timeout(8000), // 8 second timeout per request
             });
             jobData = await parseJsonSafe(jobRes);
             lastError = null;
             break;
           } catch (err) {
             lastError = err;
-            await new Promise((resolve) => setTimeout(resolve, 600));
+            if (retry < 2) {
+              await new Promise((resolve) => setTimeout(resolve, 300 * (retry + 1)));
+            }
           }
         }
 
-        if (lastError) {
+        // If all retries failed, handle gracefully
+        if (lastError || !jobRes) {
           attempts += 1;
-          if (attempts >= 40) {
-            throw new Error("Network issue while fetching job status. Please try again.");
+          if (attempts >= maxAttempts) {
+            throw new Error("Network timeout. Job processing took too long. Please check back later.");
           }
-          await new Promise((resolve) => setTimeout(resolve, 1200));
+          // Exponential backoff: increase delay as attempts increase
+          const delay = Math.min(baseDelay * Math.min(attempts / 10, 2), 5000);
+          await new Promise((resolve) => setTimeout(resolve, delay));
           await poll();
           return;
         }
 
+        // Check response status
         if (!jobRes.ok) {
           if (jobRes.status === 401) {
             throw new Error("Session expired. Please log in again.");
           }
-          throw new Error(jobData.message || jobData.error || "Failed to fetch job status");
+          if (jobRes.status === 404) {
+            throw new Error("Job not found. It may have been deleted.");
+          }
+          // For 5xx errors, retry
+          if (jobRes.status >= 500) {
+            attempts += 1;
+            if (attempts >= maxAttempts) {
+              throw new Error("Server error. Processing failed.");
+            }
+            await new Promise((resolve) => setTimeout(resolve, baseDelay * 2));
+            await poll();
+            return;
+          }
+          throw new Error(jobData.message || jobData.error || `Server error: ${jobRes.status}`);
         }
 
         setStatus(jobData.status);
 
         if (jobData.status === "completed" || jobData.status === "COMPLETED") {
-          const resolvedResultUrl = jobData.resultAbsoluteUrl || (jobData.resultUrl ? `${API_BASE}${jobData.resultUrl}` : "");
-          if (!resolvedResultUrl) {
+          const baseUrl = jobData.resultAbsoluteUrl || (jobData.resultUrl ? `${API_BASE}${jobData.resultUrl}` : "");
+          if (!baseUrl) {
             throw new Error("Job completed but result URL is missing");
           }
+          // Add cache-busting query parameter to ensure fresh image
+          const resolvedResultUrl = `${baseUrl}?t=${Date.now()}`;
+          
+          // Validate image can be loaded before showing it
+          try {
+            const imageRes = await fetch(resolvedResultUrl, { 
+              cache: "no-store"
+            });
+            if (!imageRes.ok) {
+              throw new Error(`Failed to load result image (HTTP ${imageRes.status}): ${imageRes.statusText}`);
+            }
+            // Verify it's actually an image
+            const contentType = imageRes.headers.get("content-type");
+            if (!contentType || !contentType.includes("image")) {
+              throw new Error(`Invalid response type: expected image but got ${contentType}`);
+            }
+          } catch (imgErr) {
+            throw new Error(`Result image is unavailable: ${imgErr instanceof Error ? imgErr.message : "Unknown error"}`);
+          }
+          
           setResultUrl(resolvedResultUrl);
           return;
         }
@@ -337,9 +383,13 @@ function StaticTryOn({ token }) {
         }
 
         attempts += 1;
-        if (attempts >= 40) throw new Error("Timed out waiting for result");
+        if (attempts >= maxAttempts) {
+          throw new Error("Processing timeout. Please try again.");
+        }
 
-        await new Promise((resolve) => setTimeout(resolve, 1500));
+        // Progressive backoff: increase delay as job takes longer
+        const delayMs = Math.min(500 + attempts * 200, 4000);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
         await poll();
       };
 
@@ -418,7 +468,24 @@ function StaticTryOn({ token }) {
             Your New Look
           </h3>
           <div className="rounded-2xl overflow-hidden border border-white/10 bg-dark-900/80 shadow-2xl p-2 md:p-4">
-            <img src={resultUrl} alt="Try-on result" className="w-full max-h-[82vh] object-contain" />
+            {resultImageError ? (
+              <div className="flex items-center justify-center min-h-[300px] bg-red-500/10 border border-red-500/20 rounded-lg">
+                <div className="text-center">
+                  <p className="text-red-400 font-medium">Failed to load result image</p>
+                  <p className="text-red-300/60 text-sm mt-1">{resultImageError}</p>
+                </div>
+              </div>
+            ) : (
+              <img 
+                src={resultUrl} 
+                alt="Try-on result" 
+                className="w-full max-h-[82vh] object-contain" 
+                onError={(e) => {
+                  setResultImageError("The image could not be loaded. The file may be missing or corrupted.");
+                  console.error("Image load failed:", e);
+                }}
+              />
+            )}
           </div>
         </div>
       )}
@@ -451,15 +518,117 @@ function FileUploadBox({ label, icon, file, onChange }) {
 }
 
 export default function App() {
-  const [token, setToken] = useState("");
+  const [token, setToken] = useState(() => localStorage.getItem("stylesync.accessToken") || "");
+  const [currentUser, setCurrentUser] = useState(null);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileError, setProfileError] = useState("");
   const [activeTab, setActiveTab] = useState("static");
+
+  const fetchCurrentUser = useCallback(async (accessToken) => {
+    let lastError = null;
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const response = await fetch(`${API_BASE}/auth/me`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          cache: "no-store",
+          signal: AbortSignal.timeout(7000),
+        });
+
+        const payload = await parseJsonSafe(response);
+
+        if (response.status === 401) {
+          throw new Error("Session expired. Please log in again.");
+        }
+
+        if (!response.ok) {
+          throw new Error(payload.error || payload.message || "Failed to load user profile");
+        }
+
+        if (!payload?.user?.id) {
+          throw new Error("Invalid user profile response from server");
+        }
+
+        return payload.user;
+      } catch (err) {
+        lastError = err;
+        if (attempt < 2) {
+          await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1)));
+        }
+      }
+    }
+
+    throw lastError || new Error("Failed to load user profile");
+  }, []);
+
+  const handleLogin = useCallback(async (accessToken) => {
+    setProfileError("");
+    setProfileLoading(true);
+
+    try {
+      const user = await fetchCurrentUser(accessToken);
+      localStorage.setItem("stylesync.accessToken", accessToken);
+      setToken(accessToken);
+      setCurrentUser(user);
+    } catch (err) {
+      setToken("");
+      setCurrentUser(null);
+      localStorage.removeItem("stylesync.accessToken");
+      throw err;
+    } finally {
+      setProfileLoading(false);
+    }
+  }, [fetchCurrentUser]);
+
+  const handleLogout = useCallback(() => {
+    setToken("");
+    setCurrentUser(null);
+    setProfileError("");
+    localStorage.removeItem("stylesync.accessToken");
+  }, []);
+
+  useEffect(() => {
+    if (!token || currentUser) {
+      return;
+    }
+
+    let canceled = false;
+    setProfileLoading(true);
+    setProfileError("");
+
+    const loadProfile = async () => {
+      try {
+        const user = await fetchCurrentUser(token);
+        if (!canceled) {
+          setCurrentUser(user);
+        }
+      } catch (err) {
+        if (!canceled) {
+          setProfileError(err instanceof Error ? err.message : "Failed to restore session");
+          setToken("");
+          setCurrentUser(null);
+          localStorage.removeItem("stylesync.accessToken");
+        }
+      } finally {
+        if (!canceled) {
+          setProfileLoading(false);
+        }
+      }
+    };
+
+    void loadProfile();
+
+    return () => {
+      canceled = true;
+    };
+  }, [token, currentUser, fetchCurrentUser]);
 
   return (
     <div className="relative min-h-screen text-slate-100 font-sans">
       <Background3D />
       
       {!token ? (
-        <AuthScreen onLogin={setToken} />
+        <AuthScreen onLogin={handleLogin} />
       ) : (
         <div className="flex flex-col min-h-screen z-10 relative">
           {/* NavBar */}
@@ -473,9 +642,20 @@ export default function App() {
                   StyleSync
                 </span>
               </div>
+
+              <div className="hidden md:flex items-center gap-3 text-right">
+                <div>
+                  <p className="text-sm font-medium text-slate-100">
+                    {profileLoading ? "Loading profile..." : (currentUser?.name || currentUser?.email || "User")}
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    {currentUser?.phoneNumber || currentUser?.email || ""}
+                  </p>
+                </div>
+              </div>
               
               <button 
-                onClick={() => setToken("")} 
+                onClick={handleLogout} 
                 className="flex items-center gap-2 px-4 py-2 rounded-lg bg-white/5 hover:bg-red-500/20 text-slate-300 hover:text-red-400 border border-white/10 transition-colors"
               >
                 <LogOut className="w-4 h-4" />
@@ -483,6 +663,14 @@ export default function App() {
               </button>
             </div>
           </nav>
+
+          {profileError && (
+            <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 mb-4">
+              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-300 text-sm">
+                {profileError}
+              </div>
+            </div>
+          )}
 
           <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pb-12">
             
