@@ -1,0 +1,12 @@
+﻿Repository: StyleSync
+Source folder: E:\My projects\StyleSync
+Date: 2026-11-20 21:43:53
+
+Environment and credential files (restore to this exact repository-relative path):
+
+- code/backend/.env
+- code/backend/.env.example
+- code/frontend/react/.env
+- code/frontend/react/.env.example
+
+Each path is relative to this repository root.
